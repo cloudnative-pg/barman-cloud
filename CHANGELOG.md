@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.7.1](https://github.com/cloudnative-pg/barman-cloud/compare/v0.7.0...v0.7.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **ci:** drop stdout from check-uncommitted ([266be24](https://github.com/cloudnative-pg/barman-cloud/commit/266be2470bff74b4fdeafee5a4ec5c4511c22755))
+* **deps:** update all non-major go dependencies ([887705b](https://github.com/cloudnative-pg/barman-cloud/commit/887705b6331149ac6a34c42e7c01763d69a04c7a))
+* **deps:** update all non-major go dependencies ([#354](https://github.com/cloudnative-pg/barman-cloud/issues/354)) ([47454b9](https://github.com/cloudnative-pg/barman-cloud/commit/47454b9267bb79644d71615ef58e7d4a850948eb))
+* **deps:** update k8s.io/utils digest to 0fdc4ec ([#358](https://github.com/cloudnative-pg/barman-cloud/issues/358)) ([d375385](https://github.com/cloudnative-pg/barman-cloud/commit/d375385921e2453e55acecf4563f6d4bbf3580a3))
+* **deps:** update k8s.io/utils digest to 229abab ([1d70afd](https://github.com/cloudnative-pg/barman-cloud/commit/1d70afd18a700a4f01455470c2d580dd98e9e601))
+* **deps:** update k8s.io/utils digest to ca04ba5 ([8be52e5](https://github.com/cloudnative-pg/barman-cloud/commit/8be52e51dd7c2c80e33a741df9df792affb82912))
+* **deps:** update kubernetes monorepo to v0.37.2 ([c248de4](https://github.com/cloudnative-pg/barman-cloud/commit/c248de4a506291c42f59f98a105cd0fe44c95427))
+* **deps:** update kubernetes monorepo to v0.37.3 ([5108fc3](https://github.com/cloudnative-pg/barman-cloud/commit/5108fc3efc1ed9a114824a77fa2bae3502b584b3))
+* **deps:** update kubernetes monorepo to v0.37.4 ([b05cff6](https://github.com/cloudnative-pg/barman-cloud/commit/b05cff696158cc088ccaae16afd84923625e8b0a))
+* **deps:** update module github.com/cloudnative-pg/machinery to v0.7.0 ([bae31de](https://github.com/cloudnative-pg/barman-cloud/commit/bae31de577f751a4b2fc430a56ccdf556f15382a))
+* **deps:** update module github.com/onsi/ginkgo/v2 to v2.34.0 ([33e1688](https://github.com/cloudnative-pg/barman-cloud/commit/33e16886d914eac83ad6342f8f246b8f1da0bb4c))
+* **deps:** update module golang.org/x/sys to v0.50.0 ([a4d1024](https://github.com/cloudnative-pg/barman-cloud/commit/a4d10248623244ce927ba27507a04ae98bac6200))
+* **deps:** update module golang.org/x/sys to v0.51.0 ([#357](https://github.com/cloudnative-pg/barman-cloud/issues/357)) ([ea4338b](https://github.com/cloudnative-pg/barman-cloud/commit/ea4338b2b95b66aef3c931f21ecb2b869ee648b9))
+* **deps:** update module sigs.k8s.io/controller-runtime to v0.25.3 ([31fd236](https://github.com/cloudnative-pg/barman-cloud/commit/31fd2364505d27812209c680330f7f63abca384e))
+
 ## [0.7.0](https://github.com/cloudnative-pg/barman-cloud/compare/v0.6.0...v0.7.0) (2026-10-20)
 
 
