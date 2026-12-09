@@ -8,7 +8,7 @@ require (
 	github.com/cloudnative-pg/machinery v0.7.1
 	github.com/onsi/ginkgo/v2 v2.36.0
 	github.com/onsi/gomega v1.45.0
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 	k8s.io/api v0.37.4
 	k8s.io/apimachinery v0.37.4
 	k8s.io/utils v0.0.0-20261203222508-229abab9d2c4
