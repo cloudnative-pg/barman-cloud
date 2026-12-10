@@ -22,6 +22,7 @@ package spool
 import (
 	"os"
 	"path"
+	"syscall"
 
 	"github.com/cloudnative-pg/machinery/pkg/fileutils"
 
@@ -77,19 +78,113 @@ var _ = Describe("Spool", func() {
 		Expect(spool.Contains(walFile)).To(BeFalse())
 	})
 
-	It("can move out files from the spool", func() {
-		var err error
+	It("can move out files from the spool preserving inode on the same filesystem", func() {
 		const walFile = "000000020000068A00000003"
 
-		err = spool.Touch(walFile)
-		Expect(err).ToNot(HaveOccurred())
+		Expect(os.WriteFile(spool.FileName(walFile), []byte("wal-bytes"), 0o600)).To(Succeed())
 
-		// Move out this file
-		destinationPath := path.Join(tmpDir2, "testFile")
-		err = spool.MoveOut(walFile, destinationPath)
+		statBefore, err := os.Stat(spool.FileName(walFile))
 		Expect(err).ToNot(HaveOccurred())
+		inoBefore := statBefore.Sys().(*syscall.Stat_t).Ino
+
+		destinationPath := path.Join(tmpDir2, "testFile")
+		Expect(spool.MoveOut(walFile, destinationPath)).To(Succeed())
 		Expect(spool.Contains(walFile)).To(BeFalse())
 		Expect(fileutils.FileExists(destinationPath)).To(BeTrue())
+
+		statAfter, err := os.Stat(destinationPath)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(statAfter.Sys().(*syscall.Stat_t).Ino).To(Equal(inoBefore))
+
+		content, err := os.ReadFile(destinationPath) // #nosec G304
+		Expect(err).ToNot(HaveOccurred())
+		Expect(string(content)).To(Equal("wal-bytes"))
+	})
+
+	It("returns ErrorNonExistentFile when moving out a missing WAL file", func() {
+		const walFile = "000000020000068A0000000C"
+
+		destinationPath := path.Join(tmpDir2, "testFile")
+		err := spool.MoveOut(walFile, destinationPath)
+		Expect(err).To(Equal(ErrorNonExistentFile))
+		Expect(fileutils.FileExists(destinationPath)).To(BeFalse())
+
+		// Simulate a concurrent Commit creating the source right after rename
+		// returned ENOENT: with an existing destination parent, MoveOut must
+		// still report ErrorNonExistentFile rather than a hard error.
+		Expect(spool.Touch(walFile)).To(Succeed())
+		spool.renameFn = func(oldpath, newpath string) error {
+			return &os.LinkError{Op: "rename", Old: oldpath, New: newpath, Err: syscall.ENOENT}
+		}
+		err = spool.MoveOut(walFile, destinationPath)
+		Expect(err).To(Equal(ErrorNonExistentFile))
+	})
+
+	It("returns the rename error directly when destination parent is missing or a dangling symlink", func() {
+		const walFile = "000000020000068A0000000D"
+
+		Expect(spool.Touch(walFile)).To(Succeed())
+
+		destinationPath := path.Join(tmpDir2, "missing-parent", "testFile")
+		err := spool.MoveOut(walFile, destinationPath)
+		Expect(err).To(HaveOccurred())
+		Expect(err).ToNot(Equal(ErrorNonExistentFile))
+		Expect(spool.Contains(walFile)).To(BeTrue())
+
+		// Dangling pg_wal symlink (e.g. walStorage target missing) must also
+		// return the rename error rather than masking it as ErrorNonExistentFile.
+		danglingDir := path.Join(tmpDir2, "dangling-wal")
+		Expect(os.Symlink(path.Join(tmpDir2, "nonexistent-target"), danglingDir)).To(Succeed())
+		err = spool.MoveOut(walFile, path.Join(danglingDir, "testFile"))
+		Expect(err).To(HaveOccurred())
+		Expect(err).ToNot(Equal(ErrorNonExistentFile))
+		Expect(spool.Contains(walFile)).To(BeTrue())
+	})
+
+	It("returns non-EXDEV rename errors directly without falling back", func() {
+		const walFile = "000000020000068A0000000E"
+
+		Expect(os.WriteFile(spool.FileName(walFile), []byte("wal-bytes"), 0o600)).To(Succeed())
+
+		// Real OS ENOTDIR (works even as root): destination parent is a regular file.
+		notADir := path.Join(tmpDir2, "regular-file")
+		Expect(os.WriteFile(notADir, nil, 0o600)).To(Succeed())
+		err := spool.MoveOut(walFile, path.Join(notADir, "dest"))
+		Expect(err).To(MatchError(syscall.ENOTDIR))
+		Expect(spool.Contains(walFile)).To(BeTrue())
+
+		// Injected EACCES against a writable destination: falling back to
+		// MoveFile would succeed, so this proves MoveOut does not fall back.
+		spool.renameFn = func(oldpath, newpath string) error {
+			return &os.LinkError{Op: "rename", Old: oldpath, New: newpath, Err: syscall.EACCES}
+		}
+		destinationPath := path.Join(tmpDir2, "should-not-exist")
+		err = spool.MoveOut(walFile, destinationPath)
+		Expect(err).To(MatchError(syscall.EACCES))
+		Expect(spool.Contains(walFile)).To(BeTrue())
+		Expect(fileutils.FileExists(destinationPath)).To(BeFalse())
+	})
+
+	It("falls back to MoveFile on EXDEV and still maps missing source to ErrorNonExistentFile", func() {
+		const walFile = "000000020000068A0000000F"
+		const missingWal = "000000020000068A00000010"
+
+		spool.renameFn = func(oldpath, newpath string) error {
+			return &os.LinkError{Op: "rename", Old: oldpath, New: newpath, Err: syscall.EXDEV}
+		}
+
+		Expect(os.WriteFile(spool.FileName(walFile), []byte("cross-fs-wal"), 0o600)).To(Succeed())
+		destinationPath := path.Join(tmpDir2, "movedFile")
+		Expect(spool.MoveOut(walFile, destinationPath)).To(Succeed())
+		Expect(spool.Contains(walFile)).To(BeFalse())
+
+		content, err := os.ReadFile(destinationPath) // #nosec G304
+		Expect(err).ToNot(HaveOccurred())
+		Expect(string(content)).To(Equal("cross-fs-wal"))
+
+		// Cross-device rename on Linux can return EXDEV before checking source existence.
+		err = spool.MoveOut(missingWal, path.Join(tmpDir2, "missingDest"))
+		Expect(err).To(Equal(ErrorNonExistentFile))
 	})
 
 	It("can determine names for each WAL files", func() {
