@@ -31,9 +31,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cloudnative-pg/machinery/pkg/execlog"
 	"github.com/cloudnative-pg/machinery/pkg/log"
 
+	"github.com/cloudnative-pg/barman-cloud/internal/cmdexec"
 	"github.com/cloudnative-pg/barman-cloud/pkg/spool"
 	"github.com/cloudnative-pg/barman-cloud/pkg/utils"
 )
@@ -43,7 +43,15 @@ const (
 	endOfWALStreamFlagPrefix   = endOfWALStreamFlagFilename + "-"
 )
 
-var walSegmentRe = regexp.MustCompile(`^([0-9A-F]{8})[0-9A-F]{16}$`)
+var (
+	walSegmentRe = regexp.MustCompile(`^([0-9A-F]{8})[0-9A-F]{16}$`)
+
+	// validWALNameRe matches the WAL filename grammar accepted by
+	// barman.xlog.is_any_xlog_file without allowing path separators.
+	validWALNameRe = regexp.MustCompile(
+		`^[0-9A-Fa-f]{8}(?:[0-9A-Fa-f]{16}(?:\.[0-9A-Fa-f]{8}\.backup|\.partial)?|\.history)$`,
+	)
+)
 
 // ErrWALNotFound is returned when the WAL is not found in the cloud archive
 var ErrWALNotFound = errors.New("WAL not found")
@@ -54,6 +62,10 @@ var ErrConnectivity = errors.New("connectivity failure")
 
 // ErrInvalidWALName is returned when the WAL name is not valid
 var ErrInvalidWALName = errors.New("invalid WAL name")
+
+// ErrCLIError is returned when barman-cloud-wal-restore fails with a CLI error
+// for a valid WAL name
+var ErrCLIError = errors.New("CLI error")
 
 // ErrGeneric is returned when barman-cloud-wal-restore fails with a generic
 // error
@@ -263,6 +275,12 @@ func endOfWALStreamFlagName(timeline uint32) string {
 	return fmt.Sprintf("%s%08X", endOfWALStreamFlagPrefix, timeline)
 }
 
+// isValidWALName reports whether walName matches the PostgreSQL/Barman WAL
+// filename grammar with no path separators.
+func isValidWALName(walName string) bool {
+	return validWALNameRe.MatchString(walName)
+}
+
 // timelineFromWALName extracts the timeline from a regular WAL segment file
 // name. It fails with ErrInvalidWALName for any other name.
 func timelineFromWALName(walName string) (uint32, error) {
@@ -308,7 +326,7 @@ func (restorer *WALRestorer) RestoreList(
 			}
 
 			result.StartTime = time.Now()
-			result.Err = restorer.Restore(fetchList[walIndex], downloadPath, options)
+			result.Err = restorer.RestoreContext(ctx, fetchList[walIndex], downloadPath, options)
 			result.EndTime = time.Now()
 
 			// For prefetched WALs, commit the temp file to make it visible,
@@ -318,7 +336,7 @@ func (restorer *WALRestorer) RestoreList(
 					if commitErr := restorer.spool.Commit(result.WalName); commitErr != nil {
 						result.Err = commitErr
 					}
-				} else {
+				} else if !errors.Is(result.Err, ErrInvalidWALName) {
 					// Clean up failed temp file
 					restorer.spool.CleanupTemp(result.WalName)
 				}
@@ -375,7 +393,7 @@ func errorForExitCode(exitCode int, walName string) error {
 	const (
 		exitCodeBucketOrWalNotFound = 1
 		exitCodeConnectivityError   = 2
-		exitCodeInvalidWalName      = 3
+		exitCodeCLIError            = 3
 		exitCodeGeneric             = 4
 	)
 
@@ -385,8 +403,9 @@ func errorForExitCode(exitCode int, walName string) error {
 	case exitCodeConnectivityError:
 		return fmt.Errorf("connectivity failure while executing %s, retrying: %w",
 			utils.BarmanCloudWalRestore, ErrConnectivity)
-	case exitCodeInvalidWalName:
-		return fmt.Errorf("invalid name for a WAL file %q: %w", walName, ErrInvalidWALName)
+	case exitCodeCLIError:
+		return fmt.Errorf("CLI error while executing %s for %q: %w",
+			utils.BarmanCloudWalRestore, walName, ErrCLIError)
 	case exitCodeGeneric:
 		return fmt.Errorf("generic error code encountered while executing %s: %w",
 			utils.BarmanCloudWalRestore, ErrGeneric)
@@ -403,6 +422,33 @@ func (restorer *WALRestorer) Restore(
 	walName, destinationPath string,
 	baseOptions []string,
 ) error {
+	return restorer.RestoreContext(context.Background(), walName, destinationPath, baseOptions)
+}
+
+// RestoreContext restores a WAL file from the object store, killing and reaping
+// the process group if ctx is done.
+func (restorer *WALRestorer) RestoreContext(
+	ctx context.Context,
+	walName, destinationPath string,
+	baseOptions []string,
+) error {
+	return restoreWAL(ctx, walName, destinationPath, baseOptions, restorer.env)
+}
+
+func restoreWAL(
+	ctx context.Context,
+	walName, destinationPath string,
+	baseOptions []string,
+	env []string,
+) error {
+	if !isValidWALName(walName) {
+		return fmt.Errorf("invalid name for a WAL file %q: %w", walName, ErrInvalidWALName)
+	}
+
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	optionsLength := len(baseOptions)
 	if optionsLength >= math.MaxInt-2 {
 		return fmt.Errorf("can't restore wal file %v, options too long", walName)
@@ -414,11 +460,15 @@ func (restorer *WALRestorer) Restore(
 	barmanCloudWalRestoreCmd := exec.Command(
 		utils.BarmanCloudWalRestore,
 		options...) // #nosec G204
-	barmanCloudWalRestoreCmd.Env = restorer.env
+	barmanCloudWalRestoreCmd.Env = env
 
-	err := execlog.RunStreaming(barmanCloudWalRestoreCmd, utils.BarmanCloudWalRestore)
+	exitCode, err := cmdexec.RunStreamingContext(ctx, barmanCloudWalRestoreCmd, utils.BarmanCloudWalRestore)
 	if err == nil {
 		return nil
+	}
+
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
 	}
 
 	var exitError *exec.ExitError
@@ -427,5 +477,5 @@ func (restorer *WALRestorer) Restore(
 			walName, utils.BarmanCloudWalRestore, err)
 	}
 
-	return errorForExitCode(exitError.ExitCode(), walName)
+	return errorForExitCode(exitCode, walName)
 }
