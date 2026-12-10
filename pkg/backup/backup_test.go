@@ -69,6 +69,10 @@ var _ = Describe("GetBarmanCloudBackupOptions", func() {
 			"-vv",
 			"--encryption=aws:kms",
 			"--immediate-checkpoint=false",
+			"--jobs",
+			"8",
+			"--retry-times",
+			"4",
 		}
 		backupCommand.configuration.Data.AdditionalCommandArgs = extraOptions
 
@@ -79,7 +83,7 @@ var _ = Describe("GetBarmanCloudBackupOptions", func() {
 				Equal(
 					"--user postgres --name test-backup " +
 						"--gzip --encryption aes256 --immediate-checkpoint --jobs 4 " +
-						"--min-chunk-size=5MB --read-timeout=60 -vv " +
+						"--min-chunk-size=5MB --read-timeout=60 -vv --retry-times 4 " +
 						"s3://bucket-name/ test-cluster",
 				))
 	})
