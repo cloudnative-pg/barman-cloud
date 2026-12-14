@@ -6,7 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/cloudnative-pg/machinery v0.7.1
-	github.com/onsi/ginkgo/v2 v2.36.0
+	github.com/onsi/ginkgo/v2 v2.37.0
 	github.com/onsi/gomega v1.45.0
 	golang.org/x/sys v0.51.0
 	k8s.io/api v0.37.4
