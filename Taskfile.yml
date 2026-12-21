@@ -5,7 +5,7 @@ tasks:
     desc: Run controller-gen
     env:
       # renovate: datasource=git-refs depName=controller-gen lookupName=https://github.com/cloudnative-pg/daggerverse currentValue=main
-      DAGGER_CONTROLLER_GEN_SHA: 5ca314d0077776a86e7f092cef5bf020d86cb1bd
+      DAGGER_CONTROLLER_GEN_SHA: d2ecb755d438ce16859a7f13ba09278d68cb8ca8
     cmds:
       - >
         GITHUB_REF= dagger -s call -m github.com/cloudnative-pg/daggerverse/controller-gen@${DAGGER_CONTROLLER_GEN_SHA}
@@ -20,7 +20,7 @@ tasks:
     desc: Run spellcheck
     env:
       # renovate: datasource=git-refs depName=spellcheck lookupName=https://github.com/cloudnative-pg/daggerverse currentValue=main
-      DAGGER_SPELLCHECK_SHA: 5ca314d0077776a86e7f092cef5bf020d86cb1bd
+      DAGGER_SPELLCHECK_SHA: d2ecb755d438ce16859a7f13ba09278d68cb8ca8
     cmds:
       - >
         GITHUB_REF= dagger -s call -m github.com/cloudnative-pg/daggerverse/spellcheck@${DAGGER_SPELLCHECK_SHA}
@@ -48,7 +48,7 @@ tasks:
     desc: Check for conventional commits
     env:
       # renovate: datasource=git-refs depName=commitlint lookupName=https://github.com/cloudnative-pg/daggerverse currentValue=main
-      DAGGER_COMMITLINT_SHA: 5ca314d0077776a86e7f092cef5bf020d86cb1bd
+      DAGGER_COMMITLINT_SHA: d2ecb755d438ce16859a7f13ba09278d68cb8ca8
     cmds:
       - GITHUB_REF= dagger -s call -m github.com/cloudnative-pg/daggerverse/commitlint@${DAGGER_COMMITLINT_SHA} lint --source . --args "--from=origin/main" stdout
 
@@ -58,7 +58,7 @@ tasks:
       - controller-gen
     env:
       # renovate: datasource=git-refs depName=uncommitted lookupName=https://github.com/cloudnative-pg/daggerverse currentValue=main
-      DAGGER_UNCOMMITTED_SHA: 5ca314d0077776a86e7f092cef5bf020d86cb1bd
+      DAGGER_UNCOMMITTED_SHA: d2ecb755d438ce16859a7f13ba09278d68cb8ca8
     cmds:
       - >
         GITHUB_REF= dagger -s call -m github.com/cloudnative-pg/daggerverse/uncommitted@${DAGGER_UNCOMMITTED_SHA}
