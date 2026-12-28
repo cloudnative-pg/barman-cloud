@@ -150,6 +150,52 @@ var _ = Describe("appendAdditionalCommandArgs", func() {
 		updatedOptions := appendAdditionalCommandArgs(additionalCommandArgs, options)
 		Expect(updatedOptions).To(Equal([]string{"--option1=abc", "--option2"}))
 	})
+
+	DescribeTable("deduplicates conflicting flags cleanly without dropping values or leaving stray tokens",
+		func(options, additionalCommandArgs, expected []string) {
+			Expect(appendAdditionalCommandArgs(additionalCommandArgs, options)).To(Equal(expected))
+		},
+		Entry("two-token conflicting short and long flags drop both flag and value",
+			[]string{"--jobs", "4", "-e", "aes256"},
+			[]string{"--jobs", "8", "-e", "aws:kms", "--read-timeout", "60"},
+			[]string{"--jobs", "4", "-e", "aes256", "--read-timeout", "60"},
+		),
+		Entry("non-conflicting flag whose value matches an existing option value keeps its value",
+			[]string{"--jobs", "4", "--addressing-style", "path"},
+			[]string{"--retry-times", "4", "--min-chunk-size", "5MB"},
+			[]string{"--jobs", "4", "--addressing-style", "path", "--retry-times", "4", "--min-chunk-size", "5MB"},
+		),
+		Entry("conflicting boolean flag followed by another flag keeps the following flag",
+			[]string{"--immediate-checkpoint", "--jobs", "4"},
+			[]string{"--immediate-checkpoint", "--read-timeout", "60"},
+			[]string{"--immediate-checkpoint", "--jobs", "4", "--read-timeout", "60"},
+		),
+		Entry("equals-form conflicting flag does not skip a following non-flag token",
+			[]string{"--jobs", "4"},
+			[]string{"--jobs=8", "extra", "--read-timeout", "60"},
+			[]string{"--jobs", "4", "extra", "--read-timeout", "60"},
+		),
+		Entry("conflicting two-token flag skips empty placeholders before its value",
+			[]string{"--jobs", "4"},
+			[]string{"--jobs", "", "8", "--jobs", "", "--read-timeout", "60"},
+			[]string{"--jobs", "4", "--read-timeout", "60"},
+		),
+		Entry("conflicting two-token flag drops '-' and negative number values",
+			[]string{"--endpoint-url", "https://a", "--jobs", "4", "--read-timeout", "30"},
+			[]string{"--endpoint-url", "-", "--jobs", "-1", "--read-timeout", "-.5", "-v", "-v"},
+			[]string{"--endpoint-url", "https://a", "--jobs", "4", "--read-timeout", "30", "-v", "-v"},
+		),
+		Entry("end-of-options '--' stops option parsing in both options and additionalCommandArgs",
+			[]string{"--jobs", "4", "--", "--extra-pos"},
+			[]string{"--extra-pos", "val", "--jobs", "--", "--jobs", "8", ""},
+			[]string{"--jobs", "4", "--", "--extra-pos", "--extra-pos", "val", "--", "--jobs", "8"},
+		),
+		Entry("conflicting two-token flag at end of slice with no value does not panic",
+			[]string{"--jobs", "4"},
+			[]string{"--read-timeout", "60", "--jobs"},
+			[]string{"--jobs", "4", "--read-timeout", "60"},
+		),
+	)
 })
 
 var _ = Describe("Barman credentials", func() {

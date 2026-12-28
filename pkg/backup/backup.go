@@ -170,10 +170,14 @@ func (b *Command) Take(
 	cmd.Env = env
 	cmd.Env = append(cmd.Env, "TMPDIR="+backupTemporaryDirectory)
 	if err := execlog.RunStreaming(cmd, utils.BarmanCloudBackup); err != nil {
-		const badArgumentsErrorCode = "3"
-		if err.Error() == badArgumentsErrorCode {
-			descriptiveError := errors.New("invalid arguments for barman-cloud-backup. " +
-				"Ensure that the additionalCommandArgs field is correctly populated")
+		const badArgumentsErrorCode = 3
+		var exitError *exec.ExitError
+		if errors.As(err, &exitError) && exitError.ExitCode() == badArgumentsErrorCode {
+			descriptiveError := fmt.Errorf(
+				"invalid arguments for barman-cloud-backup. "+
+					"Ensure that the additionalCommandArgs field is correctly populated: %w",
+				err,
+			)
 			log.Error(descriptiveError, "error while executing barman-cloud-backup",
 				"arguments", options)
 			return descriptiveError

@@ -594,20 +594,74 @@ func (cfg *WalBackupConfiguration) AppendRestoreAdditionalCommandArgs(options []
 	return appendAdditionalCommandArgs(cfg.RestoreAdditionalCommandArgs, options)
 }
 
-func appendAdditionalCommandArgs(additionalCommandArgs []string, options []string) []string {
-	optionKeys := map[string]bool{}
-	for _, option := range options {
-		key := strings.Split(option, "=")[0]
-		if key != "" {
-			optionKeys[key] = true
-		}
+// isFlagToken reports whether token is a CLI option flag (excluding "-", "--",
+// and negative numbers such as "-1" or "-0.5" that argparse parses as values).
+func isFlagToken(token string) bool {
+	if len(token) <= 1 || token[0] != '-' || token == "--" {
+		return false
 	}
-	for _, additionalCommandArg := range additionalCommandArgs {
-		key := strings.Split(additionalCommandArg, "=")[0]
-		if key == "" || slices.Contains(options, key) || optionKeys[key] {
+	return (token[1] < '0' || token[1] > '9') && token[1] != '.'
+}
+
+func declaredFlagKeys(options []string) map[string]bool {
+	keys := make(map[string]bool, len(options))
+	for _, option := range options {
+		if option == "--" {
+			break
+		}
+		if !isFlagToken(option) {
 			continue
 		}
-		options = append(options, additionalCommandArg)
+		key, _, _ := strings.Cut(option, "=")
+		keys[key] = true
 	}
+	return keys
+}
+
+func appendAdditionalCommandArgs(additionalCommandArgs []string, options []string) []string {
+	optionKeys := declaredFlagKeys(options)
+
+	for i := 0; i < len(additionalCommandArgs); i++ {
+		arg := additionalCommandArgs[i]
+		if arg == "" {
+			continue
+		}
+
+		if arg == "--" {
+			options = append(options, arg)
+			for _, rest := range additionalCommandArgs[i+1:] {
+				if rest != "" {
+					options = append(options, rest)
+				}
+			}
+			break
+		}
+
+		if !isFlagToken(arg) {
+			options = append(options, arg)
+			continue
+		}
+
+		key, _, hasValue := strings.Cut(arg, "=")
+		if optionKeys[key] {
+			// When a conflicting flag is passed in two-token form ("--jobs", "8"),
+			// skip any empty placeholders and its value token so it does not leak as a positional arg.
+			if !hasValue {
+				next := i + 1
+				for next < len(additionalCommandArgs) && additionalCommandArgs[next] == "" {
+					next++
+				}
+				if next < len(additionalCommandArgs) &&
+					additionalCommandArgs[next] != "--" &&
+					!isFlagToken(additionalCommandArgs[next]) {
+					i = next
+				}
+			}
+			continue
+		}
+
+		options = append(options, arg)
+	}
+
 	return options
 }
