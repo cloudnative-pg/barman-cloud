@@ -20,12 +20,14 @@ SPDX-License-Identifier: Apache-2.0
 package spool
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/cloudnative-pg/machinery/pkg/fileutils"
 	"github.com/cloudnative-pg/machinery/pkg/log"
@@ -47,6 +49,7 @@ const (
 // of the WAL we archived
 type WALSpool struct {
 	spoolDirectory string
+	renameFn       func(oldpath, newpath string) error
 }
 
 // New create new WAL spool
@@ -113,14 +116,24 @@ func (spool *WALSpool) Touch(walFile string) (err error) {
 	return nil
 }
 
-// MoveOut moves out a file from the spool to the destination file
-func (spool *WALSpool) MoveOut(walName, destination string) (err error) {
-	// We cannot use os.Rename here, as it will not work between different
-	// volumes, such as moving files from an EmptyDir volume to the data
-	// directory.
-	// Given that, we rely on the old strategy to copy stuff around.
-	err = fileutils.MoveFile(path.Join(spool.spoolDirectory, walName), destination)
-	if err != nil && os.IsNotExist(err) {
+// MoveOut moves out a file from the spool to the destination file.
+// It tries an atomic rename first and falls back to copy-and-remove
+// only on cross-device link errors (EXDEV).
+func (spool *WALSpool) MoveOut(walName, destination string) error {
+	sourcePath := path.Join(spool.spoolDirectory, walName)
+	rename := spool.renameFn
+	if rename == nil {
+		rename = os.Rename
+	}
+
+	err := rename(sourcePath, destination)
+	if err != nil && errors.Is(err, syscall.EXDEV) {
+		err = fileutils.MoveFile(sourcePath, destination)
+	}
+	if err != nil && errors.Is(err, fs.ErrNotExist) {
+		if _, statErr := os.Stat(filepath.Dir(destination)); errors.Is(statErr, fs.ErrNotExist) {
+			return err
+		}
 		return ErrorNonExistentFile
 	}
 	return err
